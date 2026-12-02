@@ -29,7 +29,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 DEFAULT_RECIPIENT = "hr@kylon.io"
 LOCAL_TZ = dt.datetime.now().astimezone().tzinfo
 
@@ -874,7 +874,19 @@ def scan_codex(home: Path, now: dt.datetime, cutoff_30: dt.datetime, cutoff_90: 
                                         delta_rs = max(0, rs - max_totals["reasoning"])
                                         delta_tot = delta_inp + delta_out + delta_cr + delta_cw
                                         delta_cost = estimate_gtv_usd(session_model, delta_inp, delta_out, delta_cr, delta_cw, 0)
+                                        # Totals come from the same per-step deltas as the daily and per-model
+                                        # numbers, so they always add up: each step is priced at its own model
+                                        # and only steps inside the window count.
+                                        deltas = {"input": delta_inp, "output": delta_out, "cache_read": delta_cr,
+                                                  "cache_write": delta_cw, "reasoning": delta_rs}
+                                        if in_90:
+                                            for k, v in deltas.items():
+                                                st.tokens_90d[k] += v
+                                            st.gtv_90d_usd += delta_cost
                                         if in_30:
+                                            for k, v in deltas.items():
+                                                st.tokens_30d[k] += v
+                                            st.gtv_30d_usd += delta_cost
                                             st.daily_tokens_30d[day_str] += delta_tot
                                             st.daily_gtv_30d[day_str] += delta_cost
                                             if session_model:
@@ -898,24 +910,10 @@ def scan_codex(home: Path, now: dt.datetime, cutoff_30: dt.datetime, cutoff_90: 
                     st.daily_user_msgs_30d[day_s] += 1
                     st.prompts_by_mode_30d[session_mode] += 1
 
-            sess_cost = estimate_gtv_usd(
-                session_model,
-                max_totals["input"],
-                max_totals["output"],
-                max_totals["cache_read"],
-                max_totals["cache_write"],
-                0,
-            )
             if session_has_90:
                 st.sessions_90d += 1
-                for k, v in max_totals.items():
-                    st.tokens_90d[k] += v
-                st.gtv_90d_usd += sess_cost
             if session_has_30:
                 st.sessions_30d += 1
-                for k, v in max_totals.items():
-                    st.tokens_30d[k] += v
-                st.gtv_30d_usd += sess_cost
                 st.session_tool_counts_30d.append(sess_tools_30)
                 st.session_turn_counts_30d.append(sess_turns_30)
                 st.session_multi_tool_cats_30d.append(len(sess_cats_30))
